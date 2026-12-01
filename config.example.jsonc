@@ -1,0 +1,116 @@
+// little-wisdom configuration.
+//
+// JSON with comments. Any "${VAR}" inside a string is replaced with the
+// environment variable VAR, so keep API keys in the environment (or a
+// Kubernetes Secret) rather than in this file.
+//
+// Check a config without starting the server:  little-wisdom check-config -config config.jsonc
+{
+  "server": {
+    "listen": ":8000",
+    // How devices reach this server. Required; must not be localhost.
+    // Set the device's OTA URL to <public_url><ota_path>, e.g.
+    // http://192.168.1.10:8000/xiaozhi/ota/
+    "public_url": "http://192.168.1.10:8000"
+    // "ota_path": "/xiaozhi/ota/",
+    // "websocket_path": "/xiaozhi/v1/",
+    // "vision_path": "/xiaozhi/vision",
+    // "tls_cert": "/etc/little-wisdom/tls.crt", "tls_key": "/etc/little-wisdom/tls.key",
+    // "trust_proxy": false          // true only behind a proxy that sets X-Forwarded-For
+  },
+
+  // Operator page and API. Keep it off the internet; loopback by default.
+  // The token is in <data_dir>/admin.token.
+  "admin": { "listen": "127.0.0.1:8081" },
+
+  "data_dir": "./data",
+
+  "log": {
+    "level": "info",              // debug, info, warn, error
+    "format": "text",             // text or json
+    "transcripts": false          // log what people say (personal data; off by default)
+  },
+
+  "devices": {
+    "timezone": "America/New_York",   // sent to devices; DST handled automatically
+    "auto_approve": false,            // true admits ANY device: test networks only
+    "allow": [],                      // pre-approved MACs, e.g. ["aa:bb:cc:dd:ee:ff"]
+    "activation_code_ttl": "10m",
+    "max_sessions": 16
+  },
+
+  "session": {
+    "idle_timeout": "30s",            // close the session after this much silence
+    "max_utterance": "30s",
+    "downlink_sample_rate": 24000,
+    "wake_words": ["hello coglet", "hello esp"],
+    "wake_reply": "",                 // e.g. "Yes?" to answer the wake word out loud
+    "history_turns": 10,
+    "history_ttl": "30m"
+    // "cues": { ... }  Coglet's reminder and dance cues are mapped by default.
+  },
+
+  "agent": {
+    "name": "Coglet",
+    "language": "en-US",
+    "voice": ""                       // TTS voice; "" uses the provider's configured default
+    // "system_prompt": "You are {name}, ..."   // see internal/config DefaultSystemPrompt
+  },
+
+  // ---------------------------------------------------------------- LLM
+  // OpenAI-compatible: OpenAI, Ollama, vLLM, LM Studio, llama.cpp, OpenRouter, Groq...
+  "llm": {
+    "type": "openai",
+    "base_url": "http://ollama:11434/v1",
+    "model": "qwen3:8b",
+    "max_tokens": 400
+    // "api_key": "${OPENAI_API_KEY}"
+  },
+  // Anthropic Claude instead:
+  // "llm": { "type": "anthropic", "api_key": "${ANTHROPIC_API_KEY}", "model": "claude-haiku-5-5", "effort": "low" },
+
+  // ---------------------------------------------------------------- ASR
+  // OpenAI-compatible transcription: OpenAI, speaches / faster-whisper-server, Groq, LocalAI.
+  "asr": {
+    "type": "openai",
+    "base_url": "http://speaches:8000/v1",
+    "model": "Systran/faster-whisper-small.en"
+  },
+  // Deepgram streaming (lowest latency, has its own end-pointing):
+  // "asr": { "type": "deepgram", "api_key": "${DEEPGRAM_API_KEY}", "model": "nova-3", "language": "en-US" },
+
+  // ---------------------------------------------------------------- TTS
+  // OpenAI-compatible speech: OpenAI, Kokoro-FastAPI, speaches.
+  "tts": {
+    "type": "openai",
+    "base_url": "http://kokoro:8880/v1",
+    "model": "kokoro",
+    "voice": "af_heart",
+    "response_format": "pcm",
+    "pcm_sample_rate": 24000
+  },
+  // "tts": { "type": "deepgram", "api_key": "${DEEPGRAM_API_KEY}", "model": "aura-2-thalia-en" },
+  // "tts": { "type": "piper", "base_url": "http://piper:5000" },
+
+  // ---------------------------------------------------------------- VAD
+  // Server-side end-of-speech detection (hands-free mode).
+  "vad": { "type": "energy", "threshold_db": 12, "silence_ms": 700 },
+
+  // ---------------------------------------------------------------- vision
+  // Lets camera devices answer "what do you see?". Any LLM config whose
+  // provider supports images. Omit to disable.
+  // "vision": { "type": "openai", "base_url": "http://ollama:11434/v1", "model": "qwen2.5vl:7b" },
+
+  // ---------------------------------------------------------------- MCP
+  // External MCP servers whose tools the assistant may use. stdio servers
+  // get a minimal environment (PATH, HOME, LANG, TZ + "env"), never the
+  // server's own (which holds API keys).
+  "mcp_servers": [
+    // { "name": "time", "transport": "stdio", "command": "uvx", "args": ["mcp-server-time", "--local-timezone=America/New_York"] },
+    // { "name": "home", "transport": "http", "url": "http://homeassistant:8123/mcp_server/sse",
+    //   "headers": { "Authorization": "Bearer ${HA_TOKEN}" }, "allowed_tools": ["HassTurnOn", "HassTurnOff"] }
+  ],
+
+  // Optional OTA firmware: <dir>/<board-type>/<version>.bin, newest offered.
+  "firmware": { "dir": "" }
+}

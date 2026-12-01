@@ -1,0 +1,40 @@
+# Podman Quadlet unit: runs little-wisdom as a systemd service.
+#
+# Rootless install:
+#   mkdir -p ~/.config/containers/systemd ~/.config/little-wisdom
+#   cp little-wisdom.container ~/.config/containers/systemd/
+#   cp config.example.jsonc ~/.config/little-wisdom/config.jsonc   # edit it; set "data_dir": "/data"
+#                                                                  # and "admin": {"listen": "0.0.0.0:8081"}
+#   touch ~/.config/little-wisdom/env && chmod 600 ~/.config/little-wisdom/env   # API keys: KEY=value lines
+#   systemctl --user daemon-reload && systemctl --user start little-wisdom
+#   loginctl enable-linger $USER      # keep it running after logout
+#
+# Admin token: podman exec little-wisdom little-wisdom admin-token
+
+[Unit]
+Description=little-wisdom voice assistant server
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/xphyr/little-wisdom:latest
+ContainerName=little-wisdom
+Exec=serve -config /etc/little-wisdom/config.jsonc
+Volume=%h/.config/little-wisdom/config.jsonc:/etc/little-wisdom/config.jsonc:ro,Z
+Volume=little-wisdom-data:/data:Z
+EnvironmentFile=%h/.config/little-wisdom/env
+# Devices must reach port 8000 on your LAN. The admin page stays on loopback.
+PublishPort=8000:8000
+PublishPort=127.0.0.1:8081:8081
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+HealthCmd=none
+AutoUpdate=registry
+
+[Service]
+Restart=on-failure
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Little Wisdom: devices</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --bg: #fbfbfd; --card: #fff; --line: #d9d9de; --accent: #2f6fde; --bad: #c0392b; --ok: #1e8e3e; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f4; --muted: #a1a1a8; --bg: #141416; --card: #1d1d20; --line: #333338; --accent: #6ea0ff; --bad: #ff7a6b; --ok: #4cc777; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--fg); }
+  input.code { width: 9ch; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  td.mono, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--line); }
+  .pill.approved { color: var(--ok); border-color: currentColor; }
+  .pill.pending { color: var(--accent); border-color: currentColor; }
+  .pill.revoked { color: var(--bad); border-color: currentColor; }
+  .muted { color: var(--muted); }
+  #msg { min-height: 1.4em; margin-top: 10px; }
+  #msg.err { color: var(--bad); }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Little Wisdom</h1>
+  <p class="sub">Approve and manage the devices that talk to this server.</p>
+
+  <section id="login" class="card">
+    <p>Paste the admin token from <span class="mono">&lt;data_dir&gt;/admin.token</span>. It is kept only in this browser tab.</p>
+    <form class="row" id="loginForm">
+      <input id="token" type="password" placeholder="Admin token" autocomplete="off" size="48" required>
+      <button class="primary" type="submit">Sign in</button>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <form class="row" id="codeForm">
+        <label for="code">Activation code shown on the device:</label>
+        <input id="code" class="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required>
+        <button class="primary" type="submit">Approve</button>
+        <span style="flex:1"></span>
+        <button type="button" id="refresh">Refresh</button>
+        <button type="button" id="logout">Sign out</button>
+      </form>
+      <div id="msg" role="status"></div>
+    </div>
+
+    <h2>Devices</h2>
+    <div class="card" style="padding:0 8px">
+      <table>
+        <thead><tr><th>Device</th><th>Status</th><th>Board / firmware</th><th>Last seen</th><th></th></tr></thead>
+        <tbody id="devices"></tbody>
+      </table>
+    </div>
+    <h2>Server</h2>
+    <div class="card mono" id="status"></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

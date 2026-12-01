@@ -1,0 +1,10 @@
+/data/
+/dist/
+/little-wisdom
+/devsim
+*.wav
+config.json
+config.jsonc
+!config.example.jsonc
+*.test
+*.out

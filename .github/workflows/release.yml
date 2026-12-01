@@ -1,0 +1,121 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish:
+#   - binaries (linux amd64/arm64/armv7, macOS) + SHA256SUMS on the GitHub release
+#   - a multi-arch container image built with Buildah: ghcr.io/<owner>/little-wisdom
+#   - the Helm chart, attached to the release and pushed to oci://ghcr.io/<owner>/charts
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  binaries:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: azure/setup-helm@v4
+      - name: Build release archives
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist build
+          for target in linux/amd64 linux/arm64 linux/arm/7 darwin/amd64 darwin/arm64; do
+            IFS=/ read -r os arch arm <<< "$target"
+            name="little-wisdom_${VERSION}_${os}_${arch}${arm:+v$arm}"
+            mkdir -p "build/$name"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -trimpath -tags timetzdata \
+              -ldflags "-s -w -X main.version=${VERSION}" -o "build/$name/little-wisdom" ./cmd/little-wisdom
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch GOARM=$arm go build -trimpath -ldflags "-s -w" \
+              -o "build/$name/devsim" ./cmd/devsim
+            cp README.md PROTOCOL.md config.example.jsonc "build/$name/"
+            tar -C build -czf "dist/$name.tar.gz" "$name"
+          done
+      - name: Package Helm chart
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          sed -i "s#ghcr.io/OWNER/little-wisdom#ghcr.io/${owner}/little-wisdom#" deploy/helm/little-wisdom/values.yaml
+          helm package deploy/helm/little-wisdom --version "$v" --app-version "$v" -d dist
+      - name: Checksums
+        run: (cd dist && sha256sum * > SHA256SUMS)
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then pre="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes $pre
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image name
+        id: meta
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/little-wisdom" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # Buildah is the engine behind `podman build`. The Containerfile
+      # cross-compiles in its build stage, so arm64 needs no emulation.
+      - name: Build multi-arch image
+        id: build
+        uses: redhat-actions/buildah-build@v2
+        with:
+          image: ${{ steps.meta.outputs.image }}
+          tags: ${{ steps.meta.outputs.version }} latest
+          containerfiles: ./Containerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ github.ref_name }}
+          oci: true
+      - name: Push to GitHub Container Registry
+        uses: redhat-actions/push-to-registry@v2
+        with:
+          image: ${{ steps.build.outputs.image }}
+          tags: ${{ steps.build.outputs.tags }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+  chart:
+    needs: [image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Push chart to GHCR (OCI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          v="${GITHUB_REF_NAME#v}"
+          sed -i "s#ghcr.io/OWNER/little-wisdom#ghcr.io/${owner}/little-wisdom#" deploy/helm/little-wisdom/values.yaml
+          helm package deploy/helm/little-wisdom --version "$v" --app-version "$v" -d chart-out
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "chart-out/little-wisdom-${v}.tgz" "oci://ghcr.io/${owner}/charts"

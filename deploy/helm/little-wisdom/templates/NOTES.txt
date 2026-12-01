@@ -1,0 +1,13 @@
+little-wisdom is running.
+
+1. Point each device's OTA URL at:
+     {{ trimSuffix "/" .Values.config.server.public_url }}{{ dig "server" "ota_path" "/xiaozhi/ota/" .Values.config }}
+
+2. Get the admin token:
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "lw.fullname" . }} -- little-wisdom admin-token -config /etc/little-wisdom/config.jsonc
+{{- if .Values.admin.enabled }}
+
+3. Open the admin page to approve devices (enter the code the device shows):
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "lw.fullname" . }}-admin {{ .Values.admin.port }}
+     then browse to http://127.0.0.1:{{ .Values.admin.port }}/
+{{- end }}

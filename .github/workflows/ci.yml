@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: Test (race detector)
+        run: go test -race -count=1 ./...
+      - name: Fuzz the protocol decoders (short)
+        run: |
+          go test ./internal/protocol -run '^$' -fuzz FuzzDecodeBinary -fuzztime 15s
+          go test ./internal/protocol -run '^$' -fuzz FuzzParseMessages -fuzztime 15s
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  build:
+    name: Cross-compile
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: linux, goarch: amd64 }
+          - { goos: linux, goarch: arm64 }
+          - { goos: linux, goarch: arm, goarm: "7" }
+          - { goos: darwin, goarch: arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+        run: |
+          go build -trimpath -tags timetzdata -o /dev/null ./cmd/little-wisdom
+          go build -trimpath -o /dev/null ./cmd/devsim
+
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint
+        run: helm lint deploy/helm/little-wisdom --set config.server.public_url=http://192.0.2.1:8000
+      - name: Render
+        run: helm template ci deploy/helm/little-wisdom --set config.server.public_url=http://192.0.2.1:8000 > /dev/null
+      - name: Required values are enforced
+        run: |
+          if helm template ci deploy/helm/little-wisdom > /dev/null 2>&1; then
+            echo "chart rendered without config.server.public_url"; exit 1
+          fi
+
+  image:
+    name: Container image (podman)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with podman
+        run: podman build --build-arg VERSION=ci-${{ github.sha }} -t localhost/little-wisdom:ci .
+      - name: Smoke test
+        run: |
+          podman run --rm localhost/little-wisdom:ci version
+          cat > /tmp/config.jsonc <<'CFG'
+          { "server": {"public_url": "http://192.0.2.1:8000"}, "data_dir": "/data",
+            "admin": {"listen": "0.0.0.0:8081"},
+            "llm": {"type": "openai", "base_url": "http://192.0.2.2/v1", "model": "m"},
+            "asr": {"type": "openai", "base_url": "http://192.0.2.2/v1"},
+            "tts": {"type": "openai", "base_url": "http://192.0.2.2/v1"} }
+          CFG
+          podman run -d --name lw -p 18000:8000 -v /tmp/config.jsonc:/etc/little-wisdom/config.jsonc:ro localhost/little-wisdom:ci
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:18000/healthz && break; sleep 0.5; done
+          curl -fs -X POST -H 'Device-Id: aa:bb:cc:dd:ee:ff' -H 'Client-Id: 6f1b8a4e-2c7d-4b5e-9a10-3c2d1e0f9a8b' \
+            -d '{}' http://127.0.0.1:18000/xiaozhi/ota/ | grep -q '"activation"'
+          podman logs lw
+          podman rm -f lw

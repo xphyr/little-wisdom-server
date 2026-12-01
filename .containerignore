@@ -1,0 +1,8 @@
+.git
+.github
+data
+dist
+*.wav
+config.jsonc
+config.json
+deploy

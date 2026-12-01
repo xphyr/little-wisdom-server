@@ -1,0 +1,93 @@
+image:
+  repository: ghcr.io/OWNER/little-wisdom
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# The server keeps device approvals and keys on disk and holds live device
+# sessions in memory, so it runs as a single replica.
+
+# Server configuration, rendered to config.jsonc. This is the same structure
+# as config.example.jsonc in the repository. Values like "${OPENAI_API_KEY}"
+# are read from the environment: put them in secretEnv or existingSecret.
+# data_dir and the listen addresses are set by the chart.
+config:
+  server:
+    # Required: how devices reach the server (the Service / Ingress address).
+    public_url: ""   # e.g. "http://192.168.1.50:8000"; must be set
+  devices:
+    timezone: "America/New_York"
+  llm:
+    type: openai
+    base_url: "http://ollama.ai.svc:11434/v1"
+    model: "qwen3:8b"
+  asr:
+    type: openai
+    base_url: "http://speaches.ai.svc:8000/v1"
+    model: "Systran/faster-whisper-small.en"
+  tts:
+    type: openai
+    base_url: "http://kokoro.ai.svc:8880/v1"
+    model: kokoro
+    voice: af_heart
+    response_format: pcm
+  mcp_servers: []
+
+# Environment variables for secrets referenced from config (e.g.
+# OPENAI_API_KEY). Stored in a Secret created by the chart...
+secretEnv: {}
+#  OPENAI_API_KEY: sk-...
+# ...or use an existing Secret; all its keys become environment variables.
+existingSecret: ""
+
+persistence:
+  enabled: true
+  size: 100Mi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+service:
+  # Device-facing port: OTA, WebSocket and vision. Devices on your LAN must
+  # reach it, so LoadBalancer or NodePort is typical for home clusters.
+  type: ClusterIP
+  port: 8000
+  annotations: {}
+  loadBalancerIP: ""
+
+admin:
+  # The admin API/page. Exposed only as a ClusterIP Service; reach it with
+  #   kubectl port-forward svc/<release>-little-wisdom-admin 8081
+  enabled: true
+  port: 8081
+
+ingress:
+  # Optional Ingress for the device port. WebSocket upgrades must be allowed,
+  # and timeouts long enough for voice sessions (e.g. nginx:
+  # nginx.ingress.kubernetes.io/proxy-read-timeout: "3600").
+  enabled: false
+  className: ""
+  annotations: {}
+  host: little-wisdom.example.com
+  tls: []
+
+resources:
+  requests: { cpu: 100m, memory: 64Mi }
+  limits: { memory: 256Mi }
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}

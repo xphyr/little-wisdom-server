@@ -1,0 +1,7 @@
+apiVersion: v2
+name: little-wisdom
+description: Voice assistant server for Xiaozhi-protocol devices such as Coglet
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords: [voice, assistant, xiaozhi, coglet, mcp]
