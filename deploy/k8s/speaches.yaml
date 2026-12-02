@@ -1,0 +1,94 @@
+# speaches: OpenAI-compatible speech-to-text (faster-whisper) and
+# text-to-speech (Kokoro) for little-wisdom. https://speaches.ai
+#
+# Runs on CPU by default. For an NVIDIA GPU, see the GPU comments below.
+#
+# Not published on the host: little-wisdom reaches it as http://speaches:8000
+# on the shared podman network. To open its web UI or API from the host,
+# add "hostPort: 8001" to the port below.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: speaches-hf-cache
+  annotations:
+    # The image runs as user "ubuntu" (UID 1000). A new volume owned by root
+    # makes model downloads fail with "Permission denied".
+    volume.podman.io/uid: "1000"
+    volume.podman.io/gid: "1000"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: speaches
+spec:
+  selector:
+    app.kubernetes.io/name: speaches
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: speaches
+  labels:
+    app.kubernetes.io/name: speaches
+    app.kubernetes.io/part-of: little-wisdom
+spec:
+  restartPolicy: Always
+  containers:
+    - name: speaches
+      # Pinned: PRELOAD_MODELS needs 0.9 or later, and the "latest-*" tags
+      # still point at older builds without it. 0.9.0-rc.3 is a release
+      # candidate; to use the stable 0.8.3 instead, see "speaches on a stable
+      # release" in README.md.
+      # GPU: use ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cuda-12.6.3 and
+      # uncomment "resources" below.
+      image: ghcr.io/speaches-ai/speaches:0.9.0-rc.3-cpu
+      ports:
+        - name: http
+          containerPort: 8000
+      env:
+        # Downloaded at startup so the first request is not slow. These must
+        # match the "model" values in little-wisdom's asr and tts config.
+        # speaches exits if a download fails.
+        - name: PRELOAD_MODELS
+          value: '["Systran/faster-distil-whisper-small.en","speaches-ai/Kokoro-82M-v1.0-ONNX"]'
+        # Keep models loaded; reloading after an idle period adds seconds of
+        # delay to a device's first reply.
+        - name: STT_MODEL_TTL
+          value: "-1"
+        - name: TTS_MODEL_TTL
+          value: "-1"
+        - name: LOG_LEVEL
+          value: info
+        - name: ENABLE_UI
+          value: "false"
+        # GPU only: run Whisper on CUDA.
+        # - name: WHISPER__INFERENCE_DEVICE
+        #   value: cuda
+      # resources:
+      #   limits:
+      #     nvidia.com/gpu=all: 1      # podman CDI selector; Kubernetes uses nvidia.com/gpu: 1
+      volumeMounts:
+        - name: hf-cache
+          mountPath: /home/ubuntu/.cache/huggingface/hub
+      readinessProbe:
+        httpGet:
+          path: /health
+          port: 8000
+        periodSeconds: 10
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+  volumes:
+    - name: hf-cache
+      persistentVolumeClaim:
+        claimName: speaches-hf-cache

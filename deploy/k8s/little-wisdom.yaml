@@ -1,0 +1,138 @@
+# little-wisdom: the voice-assistant server Coglet devices connect to.
+#
+# Uses speaches (speaches.yaml) for speech and vLLM (vllm.yaml) for the
+# language model, reached by pod name on the shared podman network.
+#
+# Before playing, edit "public_url" below to the address devices use to
+# reach this host. Then point the device's OTA URL at
+#   <public_url>/xiaozhi/ota/
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: little-wisdom-config
+data:
+  config.jsonc: |
+    {
+      "server": {
+        "listen": ":8000",
+        // Change this: this host's LAN address, as devices see it.
+        "public_url": "http://192.168.1.10:8000"
+      },
+      // Published on the host's loopback only (see hostIP below).
+      "admin": { "listen": "0.0.0.0:8081" },
+      "data_dir": "/data",
+      "log": { "level": "info", "format": "text", "transcripts": false },
+      "devices": {
+        "timezone": "America/New_York",
+        "auto_approve": false
+      },
+      "agent": { "name": "Coglet", "language": "en-US" },
+
+      "llm": {
+        "type": "openai",
+        "base_url": "http://vllm:8000/v1",
+        "model": "qwen3-8b",             // vllm.yaml --served-model-name
+        "max_tokens": 400,
+        "timeout_seconds": 60
+      },
+      "asr": {
+        "type": "openai",
+        "base_url": "http://speaches:8000/v1",
+        "model": "Systran/faster-distil-whisper-small.en",
+        "language": "en"
+      },
+      "tts": {
+        "type": "openai",
+        "base_url": "http://speaches:8000/v1",
+        "model": "speaches-ai/Kokoro-82M-v1.0-ONNX",
+        "voice": "af_heart",
+        "response_format": "pcm",
+        "pcm_sample_rate": 24000         // Kokoro's native rate
+      },
+      "vad": { "type": "energy" },
+
+      "mcp_servers": []
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: little-wisdom-data
+  annotations:
+    # The image runs as UID/GID 65532; it keeps keys and devices.json here.
+    volume.podman.io/uid: "65532"
+    volume.podman.io/gid: "65532"
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: little-wisdom
+spec:
+  selector:
+    app.kubernetes.io/name: little-wisdom
+  ports:
+    - name: device
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: little-wisdom
+  labels:
+    app.kubernetes.io/name: little-wisdom
+    app.kubernetes.io/part-of: little-wisdom
+spec:
+  restartPolicy: Always
+  containers:
+    - name: server
+      image: ghcr.io/xphyr/little-wisdom:latest
+      args: ["serve", "-config", "/etc/little-wisdom/config.jsonc"]
+      ports:
+        # Devices on the LAN.
+        - name: device
+          containerPort: 8000
+          hostPort: 8000
+        # Admin page and API: host loopback only.
+        - name: admin
+          containerPort: 8081
+          hostPort: 8081
+          hostIP: 127.0.0.1
+      # API keys for hosted providers (e.g. ${ANTHROPIC_API_KEY} in the
+      # config) go in a Secret, loaded here with envFrom/secretRef.
+      readinessProbe:
+        httpGet:
+          path: /healthz
+          port: 8000
+        periodSeconds: 10
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: 8000
+        periodSeconds: 30
+      volumeMounts:
+        - name: config
+          mountPath: /etc/little-wisdom
+          readOnly: true
+        - name: data
+          mountPath: /data
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+  volumes:
+    - name: config
+      configMap:
+        name: little-wisdom-config
+    - name: data
+      persistentVolumeClaim:
+        claimName: little-wisdom-data

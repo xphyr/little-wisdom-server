@@ -87,6 +87,8 @@ podman run -d --name little-wisdom \
 
 In a container, set `"data_dir": "/data"` and `"admin": {"listen": "0.0.0.0:8081"}`. Publish the admin port only on `127.0.0.1`, as above. To run it as a systemd service, see [deploy/podman/little-wisdom.container](deploy/podman/little-wisdom.container) (Quadlet).
 
+**Fully local, with podman kube play:** [deploy/k8s](deploy/k8s/README.md) runs little-wisdom together with [speaches](https://speaches.ai) for speech and [vLLM](https://docs.vllm.ai) for the language model (needs an NVIDIA GPU), using no cloud APIs.
+
 **Kubernetes (Helm):**
 
 ```sh
@@ -168,7 +170,7 @@ internal/devices    admission, approval    internal/auth      tokens and keys
 internal/ota        OTA, activation, fw    internal/vision    camera endpoint
 internal/admin      operator API + page    internal/audio     PCM, WAV, resampler, Opus
 internal/provider   interfaces + asr/ llm/ tts/ vad/ implementations
-deploy/             Helm chart, Podman Quadlet
+deploy/             Helm chart, Podman Quadlet, kube play stack (k8s/)
 ```
 
 ## License
